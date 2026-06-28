@@ -1,10 +1,11 @@
 let indexData = null;
-let flat = []; // table + field entries
+let flat = []; // module + table + field entries
 let state = { module: null, table: null, field: null };
 const tableCache = new Map();
 
 let renderedItems = [];
 let activeIndex = -1;
+let searchActive = false; // true once the search box has been engaged with, at the top level
 
 const searchInput = document.getElementById('searchInput');
 const breadcrumbEl = document.getElementById('breadcrumb');
@@ -27,6 +28,7 @@ async function init() {
 function buildFlatIndex() {
   flat = [];
   for (const mod of Object.keys(indexData.modules)) {
+    flat.push({ type: 'module', module: mod, name: mod, nameUpper: mod.toUpperCase() });
     const tables = indexData.modules[mod].tables;
     for (const tableKey of Object.keys(tables)) {
       flat.push({ type: 'table', module: mod, table: tableKey, name: tableKey, nameUpper: tableKey.toUpperCase() });
@@ -59,15 +61,6 @@ function renderStats() {
     card.append(val, lbl);
     statsEl.appendChild(card);
   }
-}
-
-function selectModule(m) {
-  state.module = m;
-  state.table = null;
-  state.field = null;
-  searchInput.value = '';
-  updateHash();
-  render();
 }
 
 function renderModuleBrowser(container) {
@@ -117,7 +110,7 @@ function renderModuleBrowser(container) {
       count.textContent = `${tblCount} tbl${tblCount === 1 ? '' : 's'}`;
 
       card.append(code, count);
-      card.addEventListener('click', () => selectModule(m));
+      card.addEventListener('click', () => activateItem({ type: 'module', module: m }));
       grid.appendChild(card);
     }
     wrap.appendChild(grid);
@@ -128,12 +121,16 @@ function renderModuleBrowser(container) {
 
 function updateSearchPlaceholder() {
   if (state.table) searchInput.placeholder = `Search fields in ${state.table}...`;
-  else if (state.module) searchInput.placeholder = `Search within ${state.module}...`;
-  else searchInput.placeholder = 'Search modules, tables, or fields...';
+  else if (state.module) searchInput.placeholder = `Search tables in ${state.module}...`;
+  else searchInput.placeholder = 'Search modules...';
 }
 
 function bindEvents() {
   let debounceTimer = null;
+  searchInput.addEventListener('focus', () => {
+    searchActive = true;
+    renderContent();
+  });
   searchInput.addEventListener('input', () => {
     clearTimeout(debounceTimer);
     debounceTimer = setTimeout(renderContent, 150);
@@ -155,6 +152,10 @@ function bindEvents() {
     } else if (e.key === 'Backspace' && searchInput.value === '') {
       popLevel();
     } else if (e.key === 'Escape') {
+      if (searchInput.value === '') {
+        searchActive = false;
+        searchInput.blur();
+      }
       searchInput.value = '';
       renderContent();
     }
@@ -170,7 +171,7 @@ function popLevel() {
 }
 
 function goToLevel(level) {
-  if (level === 'home') { state.module = null; state.table = null; state.field = null; }
+  if (level === 'home') { state.module = null; state.table = null; state.field = null; searchActive = false; }
   if (level === 'module') { state.table = null; state.field = null; }
   if (level === 'table') { state.field = null; }
   searchInput.value = '';
@@ -184,7 +185,7 @@ function rank(item, q) {
   return 2;
 }
 
-const TYPE_BADGE = { table: 'TBL', field: 'FLD' };
+const TYPE_BADGE = { module: 'MOD', table: 'TBL', field: 'FLD' };
 
 function highlightMatch(text, q) {
   const frag = document.createDocumentFragment();
@@ -243,6 +244,16 @@ function setActive(index) {
 
 async function activateItem(item) {
   searchInput.value = '';
+
+  if (item.type === 'module') {
+    state.module = item.module;
+    state.table = null;
+    state.field = null;
+    updateHash();
+    render();
+    return;
+  }
+
   await ensureTableLoaded(item.module, item.table);
   state.module = item.module;
   state.table = item.table;
@@ -384,35 +395,37 @@ function renderContent() {
     renderTableDetail(q);
     return;
   }
+
+  contentEl.innerHTML = '';
+  renderedItems = [];
+  activeIndex = -1;
+
   if (state.module) {
-    renderResultsList(flat.filter(e => e.module === state.module), q);
+    appendResultsList(contentEl, flat.filter(e => e.type === 'table' && e.module === state.module), q);
     return;
   }
-  if (q) {
-    renderResultsList(flat, q);
+
+  if (searchActive || q) {
+    appendResultsList(contentEl, flat.filter(e => e.type === 'module'), q);
     return;
   }
-  renderHome();
+  appendHomeExtras(contentEl);
 }
 
-function renderResultsList(pool, q) {
+function appendResultsList(container, pool, q) {
   const filtered = q ? pool.filter(e => e.nameUpper.includes(q)) : pool;
-  const groups = { table: [], field: [] };
+  const groups = { module: [], table: [], field: [] };
   for (const e of filtered) groups[e.type].push(e);
 
   for (const k of Object.keys(groups)) {
     groups[k].sort(q ? (a, b) => rank(a, q) - rank(b, q) : (a, b) => a.name.localeCompare(b.name));
   }
 
-  contentEl.innerHTML = '';
-  renderedItems = [];
-  activeIndex = -1;
-
   const MAX_PER_GROUP = 40;
-  const labels = { table: 'TABLES', field: 'FIELDS' };
+  const labels = { module: 'MODULES', table: 'TABLES', field: 'FIELDS' };
   let any = false;
 
-  for (const type of ['table', 'field']) {
+  for (const type of ['module', 'table', 'field']) {
     const items = groups[type];
     if (!items.length) continue;
     any = true;
@@ -422,11 +435,11 @@ function renderResultsList(pool, q) {
     label.textContent = items.length > MAX_PER_GROUP
       ? `${labels[type]} (showing ${MAX_PER_GROUP} of ${items.length} — keep typing to narrow)`
       : `${labels[type]} (${items.length})`;
-    contentEl.appendChild(label);
+    container.appendChild(label);
 
     for (const item of items.slice(0, MAX_PER_GROUP)) {
       const row = buildItemRow(item, q);
-      contentEl.appendChild(row);
+      container.appendChild(row);
       renderedItems.push({ item, el: row });
     }
   }
@@ -435,7 +448,7 @@ function renderResultsList(pool, q) {
     const empty = document.createElement('div');
     empty.className = 'empty';
     empty.textContent = 'No matches';
-    contentEl.appendChild(empty);
+    container.appendChild(empty);
   } else {
     setActive(0);
   }
@@ -518,22 +531,13 @@ function renderTableDetail(q) {
   contentEl.appendChild(xmlBlock);
 }
 
-function renderHome() {
-  contentEl.innerHTML = '';
-  renderedItems = [];
-  activeIndex = -1;
-
-  const hint = document.createElement('p');
-  hint.className = 'hint';
-  hint.textContent = 'Start typing to search across all tables and fields, or browse a module below.';
-  contentEl.appendChild(hint);
-
+function appendHomeExtras(container) {
   const recents = loadRecent().filter(r => indexData.modules[r.module]?.tables[r.table]);
   if (recents.length) {
     const h3 = document.createElement('h3');
     h3.className = 'section-label';
     h3.textContent = 'Recently viewed';
-    contentEl.appendChild(h3);
+    container.appendChild(h3);
 
     const list = document.createElement('div');
     list.className = 'recent-list';
@@ -558,8 +562,8 @@ function renderHome() {
       }));
       list.appendChild(card);
     });
-    contentEl.appendChild(list);
+    container.appendChild(list);
   }
 
-  renderModuleBrowser(contentEl);
+  renderModuleBrowser(container);
 }

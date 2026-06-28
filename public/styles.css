@@ -99,6 +99,7 @@ h1 {
   margin-bottom: 2px;
 }
 .group-label:not(:first-child) { margin-top: 14px; }
+.group-module { border-left-color: var(--module-color); }
 .group-table { border-left-color: var(--table-color); }
 .group-field { border-left-color: var(--field-color); }
 
@@ -125,6 +126,7 @@ h1 {
   border-radius: 4px;
   margin-right: 10px;
 }
+.badge-module { background: rgba(111,179,255,0.15); color: var(--module-color); }
 .badge-table { background: rgba(199,146,234,0.15); color: var(--table-color); }
 .badge-field { background: rgba(247,200,115,0.15); color: var(--field-color); }
 
@@ -267,6 +269,7 @@ pre.desc { border-left: 3px solid var(--field-color); }
   border: 1px solid #232730;
   border-radius: 10px;
   padding: 16px 18px 20px;
+  margin-top: 20px;
 }
 .module-browser-header {
   display: flex;

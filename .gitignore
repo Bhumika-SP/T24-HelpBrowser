@@ -1,0 +1,17 @@
+# Generated from the (proprietary) T24 help XML data — regenerate with `node build-index.js`
+public/index.json
+
+# Dependencies (none currently, but standard practice if any get added)
+node_modules/
+
+# OS junk
+Thumbs.db
+.DS_Store
+
+# Editor/IDE
+.vscode/
+.idea/
+
+# Logs
+*.log
+npm-debug.log*
